@@ -1,0 +1,187 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Genshin Weapon Banner Wish Simulator</title>
+<style>
+body{margin:0;padding:16px;background:#121b2b;color:#f5f5f5;font:16px system-ui}
+main{max-width:680px;margin:auto}
+h1{color:#f2cf7b;text-align:center}
+h3{margin:0 0 8px}
+.card{background:#202d40;border:1px solid #40516b;border-radius:14px;padding:15px;margin:12px 0}
+.stats,.buttons,.fields{display:grid;grid-template-columns:repeat(3,1fr);gap:8px}
+.stats div{text-align:center;background:#2c3c53;padding:10px;border-radius:10px}
+.stats b{display:block;font-size:24px;color:#f2cf7b}
+.buttons,.fields.two{grid-template-columns:repeat(2,1fr)}
+button{padding:13px 8px;border:0;border-radius:10px;background:#f2cf7b;font-weight:bold;font-size:15px;cursor:pointer}
+button.alt{background:#425875;color:white}
+input,select{width:100%;box-sizing:border-box;padding:12px;border-radius:8px;border:1px solid #66758b;background:#111b2b;color:white;font-size:16px}
+label{display:block;margin:10px 0 4px;color:#b9c5d5;font-size:14px}
+small,p{color:#b9c5d5;line-height:1.5}
+.bar{height:10px;background:#101725;border-radius:10px;overflow:hidden}
+.bar div{height:100%;background:#f2cf7b;width:0}
+.entry{display:flex;justify-content:space-between;gap:8px;background:#2c3c53;border-radius:9px;padding:10px;margin:7px 0}
+.win{color:#71e0a8}.other{color:#7cc4ff}.loss{color:#ff9292}.four{color:#c9a0ff}
+.result .entry{margin:5px 0}
+</style>
+<main>
+<h1>⚔️ Genshin Weapon Banner Simulator</h1>
+<p style="text-align:center">Epitome Invocation • simplified probability model</p>
+
+<section class="card">
+  <h3>Customize banner</h3>
+  <div class="fields two">
+    <div><label for="w1">Featured 5★ weapon 1</label><input id="w1" value="Splendor of Tranquil Waters" maxlength="40"></div>
+    <div><label for="w2">Featured 5★ weapon 2</label><input id="w2" value="Staff of the Scarlet Sands" maxlength="40"></div>
+  </div>
+  <label for="course">Epitomized Path (chart a course)</label>
+  <select id="course"><option value="0">No course</option><option value="1">Weapon 1</option><option value="2">Weapon 2</option></select>
+  <label for="four">Featured 4★ weapons (comma-separated, up to 5)</label>
+  <input id="four" value="Favonius Sword, Favonius Greatsword, Favonius Lance, Favonius Codex, Favonius Warbow" maxlength="200">
+</section>
+
+<section class="card">
+  <div class="stats">
+    <div><b id="pity">0</b><small>5★ pity</small></div>
+    <div><b id="pity4">0</b><small>4★ pity</small></div>
+    <div><b id="fate">0/1</b><small>Fate Points</small></div>
+    <div><b id="total">0</b><small>Total wishes</small></div>
+    <div><b id="stars">0</b><small>5★ weapons</small></div>
+    <div><b id="chosen">0</b><small>Chosen weapon</small></div>
+  </div>
+  <p id="guarantee">Next 5★: 75% featured</p>
+  <p>Progress to hard pity (80)</p>
+  <div class="bar"><div id="progress"></div></div>
+  <small id="chance">Next wish 5★ chance: 0.7%</small>
+</section>
+
+<section class="card">
+  <div class="buttons">
+    <button id="one">Wish ×1</button>
+    <button id="ten">Wish ×10</button>
+    <button class="alt" id="pull">Pull to 5★</button>
+    <button class="alt" id="reset">Reset session</button>
+  </div>
+</section>
+
+<section class="card"><h3>Latest result</h3><div id="result" class="result">🌠 Ready when you are.</div></section>
+<section class="card"><h3>Wish history</h3><div id="history">No wishes yet.</div></section>
+
+<section class="card">
+  <h3>Rules used</h3>
+  <small>
+    5★: 0.7% base through wish 62. From wish 63 the chance rises 7 percentage points per wish (community estimate; HoYoverse does not publish soft pity). Hard pity: guaranteed 5★ at wish 80.<br><br>
+    Each 5★ is a featured weapon 75% of the time (37.5% each) and a standard 5★ weapon 25% of the time. If you get a standard one, the next 5★ is guaranteed to be a featured weapon.<br><br>
+    Epitomized Path: choose one featured weapon. Each 5★ that is not your chosen weapon gives 1 Fate Point. With 1 Fate Point, your next 5★ is the chosen weapon, and Fate Points reset. Changing or cancelling the course also resets Fate Points.<br><br>
+    4★: 6% base, guaranteed 4★ or higher by wish 10. Each 4★ is featured 75% of the time; if not, the next 4★ is guaranteed featured. The 4★ soft pity here is a rough approximation.
+  </small>
+</section>
+</main>
+
+<script>
+(() => {
+'use strict';
+const $ = id => document.getElementById(id);
+
+const STANDARD_5 = ["Amos' Bow","Skyward Harp","Lost Prayer to the Sacred Winds","Skyward Atlas","Primordial Jade Winged-Spear","Skyward Spine","Skyward Blade","Aquila Favonia","Skyward Pride","Wolf's Gravestone"];
+const OFF_4 = ['Sacrificial Sword','The Flute','Dragon\'s Bane','Rainslasher','Lion\'s Roar','Sacrificial Bow','Rust','Bennett','Xiangling','Fischl','Sucrose','Noelle'];
+const THREE = ['Debate Club','Slingshot','Black Tassel','Emerald Orb','Cool Steel','Ferrous Shadow','Raven Bow','Harbinger of Dawn'];
+
+let pity = 0, pity4 = 0, total = 0, stars = 0, chosenWins = 0;
+let fate = 0, guaranteed5 = false, guaranteed4 = false, history = [];
+
+const pick = arr => arr[Math.floor(Math.random() * arr.length)];
+const chance5 = n => n >= 80 ? 1 : n < 63 ? 0.007 : Math.min(1, 0.007 + 0.07 * (n - 62));
+const chance4 = n => n >= 10 ? 1 : n < 8 ? 0.06 : Math.min(1, 0.06 + 0.3 * (n - 7));
+const weaponName = i => $('w' + i).value.trim() || ('Featured weapon ' + i);
+const course = () => +$('course').value;
+const featured4 = () => {
+  const list = $('four').value.split(',').map(s => s.trim()).filter(Boolean).slice(0, 5);
+  return list.length ? list : ['Featured 4★ weapon'];
+};
+
+function addEntry(parent, name, detail, kind, label) {
+  const row = document.createElement('div'); row.className = 'entry';
+  const left = document.createElement('span'); left.textContent = name + ' • ' + detail;
+  const tag = document.createElement('b'); tag.className = kind; tag.textContent = label;
+  row.append(left, tag); parent.append(row);
+}
+
+function render() {
+  $('pity').textContent = pity; $('pity4').textContent = pity4; $('total').textContent = total;
+  $('stars').textContent = stars; $('chosen').textContent = chosenWins;
+  $('fate').textContent = fate + '/1';
+  $('guarantee').textContent = (course() && fate >= 1)
+    ? 'Next 5★: GUARANTEED ' + weaponName(course()) + ' (Epitomized Path)'
+    : guaranteed5 ? 'Next 5★: GUARANTEED one of the featured weapons' : 'Next 5★: 75% featured (37.5% each)';
+  $('progress').style.width = (pity / 80 * 100) + '%';
+  $('chance').textContent = 'Next wish 5★ chance: ' + (chance5(pity + 1) * 100).toFixed(1) + '%';
+  const box = $('history'); box.replaceChildren();
+  if (!history.length) { box.textContent = 'No wishes yet.'; return; }
+  history.slice().reverse().slice(0, 100).forEach(x => addEntry(box, x.name, x.detail, x.kind, x.label));
+}
+
+function fiveStar(n) {
+  const c = course();
+  let name, kind, label;
+  if (c && fate >= 1) {                       // Epitomized Path guarantee
+    name = weaponName(c); kind = 'win'; label = 'Chosen weapon (Path)'; fate = 0; guaranteed5 = false; chosenWins++;
+  } else if (guaranteed5 || Math.random() < 0.75) { // featured weapon
+    const i = Math.random() < 0.5 ? 1 : 2;
+    name = weaponName(i); guaranteed5 = false;
+    if (c && i === c) { kind = 'win'; label = 'Chosen weapon'; fate = 0; chosenWins++; }
+    else if (c) { kind = 'other'; label = 'Other featured (+1 Fate)'; fate++; }
+    else { kind = 'win'; label = 'Featured weapon'; }
+  } else {                                    // standard 5★ weapon
+    name = pick(STANDARD_5); kind = 'loss'; label = 'Standard 5★'; guaranteed5 = true;
+    if (c) { label += ' (+1 Fate)'; fate++; }
+  }
+  return { name, detail: '5★ at ' + n + ' pity', kind, label };
+}
+
+function fourStar(n) {
+  let name, kind, label;
+  if (guaranteed4 || Math.random() < 0.75) { name = pick(featured4()); label = 'Featured 4★'; guaranteed4 = false; }
+  else { name = pick(OFF_4); label = 'Off-banner 4★'; guaranteed4 = true; }
+  return { name, detail: '4★ at ' + n + ' pity', kind: 'four', label };
+}
+
+function wish() {
+  total++; pity++; pity4++;
+  let r;
+  if (Math.random() < chance5(pity)) { r = fiveStar(pity); stars++; pity = 0; pity4 = 0; }
+  else if (Math.random() < chance4(pity4)) { r = fourStar(pity4); pity4 = 0; }
+  else r = { name: pick(THREE), detail: 'pity now ' + pity, kind: '', label: '3★' };
+  history.push(r);
+  return r;
+}
+
+function show(results) {
+  const box = $('result'); box.replaceChildren();
+  results.forEach(x => addEntry(box, x.name, x.detail, x.kind, x.label));
+  render();
+}
+
+function pull(count) {
+  const out = [];
+  for (let i = 0; i < count; i++) out.push(wish());
+  show(out);
+}
+
+$('one').onclick = () => pull(1);
+$('ten').onclick = () => pull(10);
+$('pull').onclick = () => {
+  const out = [];
+  do { out.push(wish()); } while (pity > 0 && out.length < 80);
+  show(out.slice(-10)); // show the last 10 wishes of the run
+};
+$('course').onchange = () => { fate = 0; render(); };   // changing or cancelling the course resets Fate Points
+['w1', 'w2', 'four'].forEach(id => $(id).oninput = render);
+$('reset').onclick = () => {
+  pity = pity4 = total = stars = chosenWins = fate = 0; guaranteed5 = guaranteed4 = false; history = [];
+  $('result').textContent = '🌠 Session reset.'; render();
+};
+render();
+})();
+</script>
+</html>
